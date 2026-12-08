@@ -25,7 +25,7 @@
     const SECTIONS = window.WC_SECTIONS, LAYOUTS = window.WC_LAYOUTS, CATS = window.WC_CATEGORIES;
     const CHAINS = window.WC_CHAINS, NUTR = window.WC_NUTR, PERISH = new Set(window.WC_PERISHABLE);
     const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    const KEY_SET = 'weekcart_settings_v1', KEY_PLAN = 'weekcart_plan_v2', KEY_LIVE = 'weekcart_live_v2', KEY_MY = 'weekcart_myprices_v1';
+    const KEY_SET = 'weekcart_settings_v1', KEY_PLAN = 'weekcart_plan_v2', KEY_LIVE = 'weekcart_live_v3', KEY_MY = 'weekcart_myprices_v1';
     const GI = window.WC_GROCERY_INDEX;
 
     const $ = id => document.getElementById(id);
@@ -65,7 +65,17 @@
         r.ing.forEach(([id, q]) => { cal += NUTR[id][0] * q; pro += NUTR[id][1] * q; });
         return { cal: Math.round(cal / servesOf(r)), pro: Math.round(pro / servesOf(r)) };
     }
+    // ---------- vegan: no meat, fish, dairy, eggs or honey in any ingredient ----------
+    const ANIMAL_IDS = new Set(['honey', 'broth', 'rotis', 'delitur', 'deliham', 'pepperoni', 'mayo', 'ranch', 'caesar', 'pesto', 'alfredo', 'gravy', 'soupcream', 'tuna', 'meatballs', 'jerky', 'cannedchk',
+        'tortellini', 'naan', 'pancake', 'frzwaffle', 'pierogi', 'cornbread', 'x_cookies', 'granola', 'protpowder', 'x_protbar', 'x_cheesecrackers', 'x_frzpizza', 'x_icecream', 'x_creamer', 'pizzadough', 'eggnoodle']);
+    const isAnimal = id => { const it = ITEMS[id]; return ANIMAL_IDS.has(id) || it.s === 'meat' || it.s === 'dairy' || (it.alg || []).some(a => ['dairy', 'egg', 'fish', 'shellfish', 'beef', 'pork'].includes(a)); };
+    const isVegan = r => r.ing.every(([id]) => !isAnimal(id));
+    if (!CATS.style.some(c => c.id === 'vegan')) CATS.style.splice(1, 0, { id: 'vegan', name: 'Vegan', icon: '🌱' });
+    CATS.style.forEach(c => { if (c.id === 'slowcooker') { c.name = 'Crockpot / slow cooker'; c.icon = '🫕'; } });
+    if (!CATS.avoid.some(c => c.id === 'animal')) CATS.avoid.unshift({ id: 'animal', name: 'All animal products (vegan)', icon: '🌱' });
     RECIPES.forEach(r => {
+        if (isVegan(r) && !r.tags.includes('vegan')) r.tags.push('vegan');
+        if (r.tags.includes('crockpot') && !r.tags.includes('slowcooker')) r.tags.push('slowcooker');
         r.nu = nutr(r.id);
         if (r.type === 'dinner') { if (r.nu.pro >= 35) r.tags.push('protein'); if (r.nu.cal < 600) r.tags.push('light'); }
     });
@@ -106,7 +116,7 @@
     const countsCost = id => !(S.staples && ITEMS[id].staple);
 
     // ---------- recipe filters ----------
-    function allergensOf(r) { const a = new Set(); r.ing.forEach(([id]) => (ITEMS[id].alg || []).forEach(x => a.add(x))); if (r.pro === 'fish') a.add('fish'); return a; }
+    function allergensOf(r) { const a = new Set(); r.ing.forEach(([id]) => (ITEMS[id].alg || []).forEach(x => a.add(x))); if (r.pro === 'fish') a.add('fish'); if (!r.tags.includes('vegan')) a.add('animal'); return a; }
     const allowed = r => !S.avoid.some(x => allergensOf(r).has(x));
     function dinnerPool() {
         const base = RECIPES.filter(r => r.type === 'dinner' && allowed(r));
@@ -128,6 +138,42 @@
     const sidePool = type => RECIPES.filter(r => r.type === type && allowed(r) && (!S.proteins.length || r.pro === 'veg' || S.proteins.includes(r.pro)));
     const useLunchRecipes = () => S.lunch && !S.leftovers;
 
+    // ---------- swapping a recipe's protein (and back to its typical one) ----------
+    // [item id, label, how much of it replaces 1 unit of the usual protein]
+    const SWAP_GROUPS = {
+        ground: [['gbeef', 'Ground beef', 1], ['gturkey', 'Ground turkey', 1], ['itsausage', 'Italian sausage', 1], ['lentils', 'Lentils (meatless)', 0.75], ['blackbean', 'Black beans (meatless)', 1.5]],
+        chicken: [['chkbreast', 'Chicken breast', 1], ['chkthigh', 'Chicken thighs', 1], ['porktender', 'Pork tenderloin', 1], ['tofu', 'Tofu (vegan)', 1], ['chickpea', 'Chickpeas (vegan)', 1.5]],
+        beefchunk: [['stewbeef', 'Beef stew meat', 1], ['chuckroast', 'Beef chuck roast', 1], ['chkthigh', 'Chicken thighs', 1], ['porkshould', 'Pork shoulder', 1]],
+        pork: [['porkchop', 'Pork chops', 1], ['porktender', 'Pork tenderloin', 1], ['chkbreast', 'Chicken breast', 1], ['chkthigh', 'Chicken thighs', 1], ['tofu', 'Tofu (vegan)', 1]],
+        porkroast: [['porkshould', 'Pork shoulder', 1], ['chuckroast', 'Beef chuck roast', 1], ['chkthigh', 'Chicken thighs', 1]],
+        fish: [['salmon', 'Salmon', 1], ['tilapia', 'Tilapia', 1], ['cod', 'Cod', 1], ['shrimp', 'Shrimp', 1], ['chkbreast', 'Chicken breast', 1]],
+        tofu: [['tofu', 'Tofu', 1], ['chkbreast', 'Chicken breast', 1], ['chkthigh', 'Chicken thighs', 1], ['shrimp', 'Shrimp', 1]]
+    };
+    const GROUP_OF = { gbeef: 'ground', gturkey: 'ground', chkbreast: 'chicken', chkthigh: 'chicken', stewbeef: 'beefchunk', chuckroast: 'beefchunk', porkchop: 'pork', porktender: 'pork', porkshould: 'porkroast', salmon: 'fish', tilapia: 'fish', cod: 'fish', shrimp: 'fish', tofu: 'tofu' };
+    // the recipe's main protein: the first ingredient that has swap options
+    function mainProtein(r) { const e = r.ing.find(([id]) => GROUP_OF[id] && SWAP_GROUPS[GROUP_OF[id]].some(o => o[0] === id && ITEMS[id])); return e ? e[0] : null; }
+    function swapOptions(r) { const m = mainProtein(r); return m ? SWAP_GROUPS[GROUP_OF[m]].filter(o => ITEMS[o[0]]) : []; }
+    const subOf = rid => (PLAN && PLAN.subs && PLAN.subs[rid]) || null;
+    // the ingredient list as you'll actually cook it (with your protein swap)
+    function ingOf(r) {
+        const to = subOf(r.id), from = mainProtein(r);
+        if (!to || !from || to === from) return r.ing;
+        const opt = swapOptions(r), a = opt.find(o => o[0] === from), b = opt.find(o => o[0] === to);
+        if (!a || !b) return r.ing;
+        return r.ing.map(e => e[0] === from ? [to, e[1] * b[2] / a[2], e[2]] : e);
+    }
+    const labelOf = (r, id) => (swapOptions(r).find(o => o[0] === id) || [id, ITEMS[id] ? ITEMS[id].n : id])[1];
+
+    // cans: use the whole can instead of "¾ of a can" (nobody wants a third of a can of chickpeas in the fridge).
+    // Tomato paste and other "a spoonful" cans stay exact.
+    const WHOLE_CANS = new Set(['blackbean', 'kidbean', 'chickpea', 'refried', 'dicedtom', 'crushtom', 'corncan', 'pinto', 'whitebean', 'tomsauce', 'cannedchk', 'greenchile', 'enchsauce', 'soupcream', 'tuna', 'coconut', 'marinara', 'alfredo']);
+    function qty(id, q) {
+        if (!WHOLE_CANS.has(id) || q <= 0) return q;
+        const w = Math.floor(q + 1e-9), f = q - w;
+        if (f < 0.01) return q;
+        return f >= 0.3 || w === 0 ? w + 1 : w;   // round up to a whole can; a sliver over a full can is dropped
+    }
+
     // ---------- how much of each recipe to make ----------
     // returns [recipe id, multiplier of the written recipe, servings each person eats]
     function mealsOf(plan) {
@@ -146,8 +192,8 @@
     }
     function needs(plan) {
         const need = {}, uses = {};
-        mealsOf(plan).forEach(([rid, m]) => R[rid].ing.forEach(([id, q]) => {
-            need[id] = (need[id] || 0) + q * m;
+        mealsOf(plan).forEach(([rid, m]) => ingOf(R[rid]).forEach(([id, q]) => {
+            need[id] = (need[id] || 0) + qty(id, q * m);
             (uses[id] = uses[id] || new Set()).add(R[rid].n);
         }));
         return { need, uses };
@@ -169,7 +215,7 @@
         let d = 0;
         R[rid].ing.forEach(([id, q]) => {
             if (!countsCost(id)) return;
-            const before = need[id] || 0, after = before + q * m;
+            const before = need[id] || 0, after = before + qty(id, q * m);
             const dp = (pkgs(id, after) - pkgs(id, before)) * priceOf(id);
             d += dp;
             if (wasteW && PERISH.has(id)) {
@@ -286,7 +332,7 @@
             const need = {}, plan = { dinners: [], breakfasts: [], lunches: [], snacks: [] };
             const proCount = {};
             const noise = Math.max(3, perMeal * 0.15);
-            const add = (rid, m) => R[rid].ing.forEach(([id, q]) => { need[id] = (need[id] || 0) + q * m; });
+            const add = (rid, m) => R[rid].ing.forEach(([id, q]) => { need[id] = (need[id] || 0) + qty(id, q * m); });
             const pickSide = (list, n, days) => {
                 const chosen = [];
                 for (let i = 0; i < n && list.length; i++) {
@@ -407,11 +453,64 @@
         const fit = opts.filter(o => o.c <= S.budget);
         const list = fit.length ? fit : opts.sort((a, b) => a.c - b.c).slice(0, 3);
         const pick = list[Math.floor(Math.random() * list.length)].id;
+        if (PLAN.subs) delete PLAN.subs[PLAN.dinners[idx]];
         PLAN.dinners[idx] = pick;
         fitGoals(PLAN);
         store(KEY_PLAN, PLAN);
         renderResults();
         toast(`Swapped in ${R[pick].n}`);
+    }
+
+    // ---------- choose a recipe from the whole bank ----------
+    const CHOOSER_TABS = [['all', '📚 All'], ['slowcooker', '🫕 Crockpot'], ['vegan', '🌱 Vegan'], ['chicken', '🍗 Chicken'], ['beef', '🥩 Beef'], ['pork', '🥓 Pork'], ['turkey', '🦃 Turkey'], ['fish', '🐟 Seafood'], ['veg', '🥦 Meatless'],
+        ['quick', '⏱️ 30 min'], ['small', '👫 Serves 2'], ['mexican', '🌮 Mexican'], ['italian', '🍝 Italian'], ['asian', '🥢 Asian'], ['comfort', '🍲 Comfort'], ['soup', '🥣 Soups'], ['healthy', '🥗 Healthy']];
+    let chooser = { idx: 0, tab: 'all', q: '', sort: 'name' };
+    function chooserMatches() {
+        const t = chooser.tab, words = chooser.q.toLowerCase().split(/\s+/).filter(Boolean);
+        return RECIPES.filter(r => r.type === 'dinner' && allowed(r)).filter(r =>
+            t === 'all' ? true : t === 'small' ? servesOf(r) <= 2 : ['chicken', 'beef', 'pork', 'turkey', 'fish', 'veg'].includes(t) ? r.pro === t : r.tags.includes(t))
+            .filter(r => words.every(w => (r.n + ' ' + r.tags.join(' ') + ' ' + r.ing.map(([id]) => ITEMS[id].n).join(' ')).toLowerCase().includes(w)))
+            .sort((a, b) => chooser.sort === 'time' ? a.time - b.time : chooser.sort === 'protein' ? b.nu.pro - a.nu.pro : chooser.sort === 'cal' ? a.nu.cal - b.nu.cal : a.n.localeCompare(b.n));
+    }
+    function chooserList() {
+        const list = chooserMatches(), cur = PLAN.dinners;
+        if (!list.length) return '<p class="hint center">No recipes match. Try another tab or clear the search.</p>';
+        return list.map(r => {
+            let c = 0; r.ing.forEach(([id, q]) => { if (countsCost(id)) c += q / packOf(id) * priceOf(id); });
+            const inPlan = cur.includes(r.id);
+            return `<button class="ch-item ${inPlan ? 'in' : ''}" data-pick="${r.id}" ${inPlan ? 'disabled' : ''}><span class="ch-emoji">${r.emoji}</span><span class="ch-main"><b>${esc(r.n)}</b>
+                <small>⏱️ ${r.time >= 120 ? Math.round(r.time / 60) + ' hr' : r.time + ' min'} · 🔥 ${r.nu.cal} cal · 💪 ${r.nu.pro}g · ~${money(c / servesOf(r))}/serving · serves ${servesOf(r)}${r.tags.includes('vegan') ? ' · 🌱' : ''}${r.tags.includes('slowcooker') ? ' · 🫕' : ''}${inPlan ? ' · already in your week' : ''}</small></span></button>`;
+        }).join('');
+    }
+    function openChooser(idx) {
+        chooser.idx = idx;
+        const d = $('settings');
+        const paint = () => {
+            d.innerHTML = `<div class="dialog card chooser"><button class="close" data-close aria-label="Close">✕</button>
+                <h2>📖 Pick a recipe for ${esc(R[PLAN.dinners[idx]].n)}</h2>
+                <div class="ch-tabs">${CHOOSER_TABS.map(([id, l]) => `<button class="chip ${chooser.tab === id ? 'on' : ''}" data-chtab="${id}">${l}</button>`).join('')}</div>
+                <div class="ch-tools"><input id="ch-q" type="search" placeholder="🔍 Search recipes or ingredients (e.g. chickpea, curry, crockpot chicken)" value="${esc(chooser.q)}" autocomplete="off">
+                <select id="ch-sort"><option value="name">A–Z</option><option value="time">Quickest</option><option value="protein">Most protein</option><option value="cal">Fewest calories</option></select>
+                <button class="btn small" data-chrandom>🎲 Random</button></div>
+                <p class="hint" id="ch-count"></p><div class="ch-list" id="ch-list"></div></div>`;
+            d.querySelector('#ch-sort').value = chooser.sort;
+            const fill = () => { $('ch-list').innerHTML = chooserList(); $('ch-count').textContent = `${chooserMatches().length} recipes`; d.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { pickDinner(idx, b.dataset.pick); d.hidden = true; }); };
+            fill();
+            d.querySelectorAll('[data-chtab]').forEach(b => b.onclick = () => { chooser.tab = b.dataset.chtab; paint(); });
+            const q = $('ch-q'); q.oninput = () => { chooser.q = q.value; fill(); };
+            d.querySelector('#ch-sort').onchange = e => { chooser.sort = e.target.value; fill(); };
+            d.querySelector('[data-chrandom]').onclick = () => { const l = chooserMatches().filter(r => !PLAN.dinners.includes(r.id)); if (!l.length) return; pickDinner(idx, l[Math.floor(Math.random() * l.length)].id); d.hidden = true; };
+            d.querySelector('[data-close]').onclick = () => { d.hidden = true; };
+            d.onclick = e => { if (e.target === d) d.hidden = true; };
+        };
+        paint(); d.hidden = false;
+        setTimeout(() => { const q = $('ch-q'); if (q && matchMedia('(min-width: 700px)').matches) q.focus(); }, 50);
+    }
+    function pickDinner(idx, rid) {
+        if (PLAN.subs) delete PLAN.subs[PLAN.dinners[idx]];
+        PLAN.dinners[idx] = rid;
+        fitGoals(PLAN); store(KEY_PLAN, PLAN); renderResults();
+        toast(`Swapped in ${R[rid].n}. Your list is updated.`);
     }
 
     // ---------- shopping list ----------
@@ -445,14 +544,17 @@
         const lay = layout();
         const groups = {};
         const liveMode = chain().kroger && LIVE;
-        const tailOrder = { produce: -3, bakery: -2, deli: -1, meat: 900, frozen: 901, dairy: 902 };
+        // the walk you asked for: produce first, then fresh meat, then the pantry aisles, then the cold cases, frozen last
+        const ZONE = { produce: 0, meat: 1, deli: 1, dairy: 3, frozen: 4 };
+        const zoneOf = sec => sec in ZONE ? ZONE[sec] : 2;
         buy.forEach(r => {
             let key, label, icon, order;
             const num = r.live ? parseInt(r.live.aisleNum, 10) : NaN;
-            if (liveMode && !isNaN(num)) { key = 'a:' + num; label = 'Aisle ' + num; icon = '🔢'; order = num; }
+            const zone = zoneOf(r.it.s);
+            if (liveMode && zone === 2 && !isNaN(num)) { key = 'a:' + num; label = 'Aisle ' + num; icon = '🔢'; order = 2000 + num; }   // pantry aisles in number order
             else {
                 key = 's:' + r.it.s; label = SECTIONS[r.it.s].name; icon = SECTIONS[r.it.s].icon;
-                order = liveMode ? (r.it.s in tailOrder ? tailOrder[r.it.s] : 500 + lay.order.indexOf(r.it.s)) : lay.order.indexOf(r.it.s);
+                order = zone * 1000 + (zone === 2 ? 500 : 0) + lay.order.indexOf(r.it.s);
             }
             (groups[key] = groups[key] || { label, icon, order, rows: [], secs: {} }).rows.push(r);
             groups[key].secs[SECTIONS[r.it.s].name] = 1;
@@ -688,24 +790,36 @@
         const r = R[rid];
         const pf = kind === 'snack' ? 1 : (PLAN.portion || 1);
         const batch = (kind === 'dinner' ? S.people / servesOf(r) * (S.leftovers ? 2 : 1) : S.people / servesOf(r)) * pf;
-        let cost = 0; r.ing.forEach(([id, q]) => { if (countsCost(id)) cost += q / packOf(id) * priceOf(id); });
+        const ings = ingOf(r);
+        let cost = 0; ings.forEach(([id, q]) => { if (countsCost(id)) cost += q / packOf(id) * priceOf(id); });
         const per = cost / servesOf(r);
         const timeTxt = r.time >= 120 ? `${Math.round(r.time / 60)} hr (hands-off)` : `${r.time} min`;
         const tags = r.tags.map(t => (CATS.style.find(c => c.id === t) || {}).name).filter(Boolean);
-        const makes = Math.round(batch * servesOf(r) * 10) / 10;
-        const sub = kind === 'dinner' ? (S.leftovers ? `makes ${makes} servings: dinner + leftovers` : `makes ${makes} servings`)
+        const makes = Math.max(1, S.people * (kind === 'dinner' && S.leftovers ? 2 : 1));   // whole servings: portions are sized to your goal, not the head count
+        const portionNote = Math.abs(pf - 1) > 0.02 ? ` (${Math.round(pf * 100)}% portions for your calorie goal)` : '';
+        const sub = kind === 'dinner' ? (S.leftovers ? `makes ${makes} servings: dinner + leftovers${portionNote}` : `makes ${makes} serving${makes === 1 ? '' : 's'}${portionNote}`)
             : kind === 'breakfast' ? 'about 3–4 mornings' : kind === 'lunch' ? 'about 2–3 days' : 'daily snack' + ((PLAN.snacks.find(x => x[0] === r.id) || [0, 1])[1] > 1 ? ' ×2' : '');
         return `<article class="card recipe">
             <div class="rec-head"><span class="rec-emoji">${r.emoji}</span><div class="rec-title"><div class="kicker">${kind.toUpperCase()} · ${sub}</div><h3>${esc(r.n)}</h3>
             <div class="rec-meta">⏱️ ${timeTxt} · ~${money(per)}/serving</div>
             <div class="rec-nutri"><span>🔥 ${r.nu.cal} cal</span><span>💪 ${r.nu.pro}g protein</span><small>per serving</small></div>
             ${tags.length ? `<div class="rec-tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}</div></div>
+            ${proteinLine(r, kind, forPrint)}
             ${forPrint ? '' : '<details><summary>Ingredients & steps</summary>'}
-                <ul class="ing">${r.ing.map(([id, q, note]) => `<li>${esc(amount(id, q * batch))}${note ? ` <small>(${esc(note)})</small>` : ''}</li>`).join('')}</ul>
+                <ul class="ing">${ings.map(([id, q, note]) => `<li>${esc(amount(id, qty(id, q * batch)))}${note ? ` <small>(${esc(note)})</small>` : ''}</li>`).join('')}</ul>
                 <ol class="steps">${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
             ${forPrint ? '' : '</details>'}
-            ${kind === 'dinner' && !forPrint ? `<button class="btn small ghost" data-swap="${idx}">🔄 Swap this meal</button>` : ''}
+            ${kind === 'dinner' && !forPrint ? `<div class="swap-row"><button class="btn small ghost" data-swap="${idx}">🎲 Random swap</button><button class="btn small ghost" data-choose="${idx}">📖 Choose a recipe</button></div>` : ''}
         </article>`;
+    }
+    // "Typical protein: beef" and a menu to swap it (and back)
+    function proteinLine(r, kind, forPrint) {
+        const main = mainProtein(r); if (!main) return r.tags.includes('vegan') ? '<div class="rec-pro">🌱 Vegan · typical protein: plant-based (beans, lentils or tofu)</div>' : '';
+        const cur = subOf(r.id) || main, opts = swapOptions(r);
+        const typical = `Typical protein: <b>${esc(labelOf(r, main))}</b>`;
+        if (forPrint || kind !== 'dinner') return `<div class="rec-pro">🍖 ${typical}${cur !== main ? ` · using <b>${esc(labelOf(r, cur))}</b>` : ''}</div>`;
+        return `<div class="rec-pro">🍖 ${typical} · <label>Make it with <select data-sub="${r.id}">${opts.map(o => `<option value="${o[0]}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}${o[0] === main ? ' (typical)' : ''}</option>`).join('')}</select></label>
+            ${cur !== main ? `<button class="linkish" data-sub-reset="${r.id}">↺ back to typical</button><div class="rec-sub-note">The steps say ${esc(labelOf(r, main).toLowerCase())}; use ${esc(labelOf(r, cur).toLowerCase())} the same way${/tofu|chickpea|lentil|bean/.test(cur) ? ' (it needs less cooking time: just heat it through)' : ''}.</div>` : ''}</div>`;
     }
     function recipesHTML(forPrint) {
         let html = PLAN.dinners.map((id, i) => recipeCard(id, 'dinner', i, forPrint)).join('');
@@ -872,6 +986,9 @@
         document.querySelectorAll('[data-got]').forEach(c => c.onchange = () => { PLAN.got[c.dataset.got] = c.checked; store(KEY_PLAN, PLAN); c.closest('.item').classList.toggle('got', c.checked); });
         document.querySelectorAll('[data-have]').forEach(b => b.onclick = () => { const id = b.dataset.have; PLAN.have[id] = !PLAN.have[id]; store(KEY_PLAN, PLAN); renderResults(); });
         document.querySelectorAll('[data-swap]').forEach(b => b.onclick = () => swapDinner(+b.dataset.swap));
+        document.querySelectorAll('[data-choose]').forEach(b => b.onclick = () => openChooser(+b.dataset.choose));
+        document.querySelectorAll('[data-sub]').forEach(sel => sel.onchange = () => { const r = R[sel.dataset.sub]; PLAN.subs = PLAN.subs || {}; if (sel.value === mainProtein(r)) delete PLAN.subs[r.id]; else PLAN.subs[r.id] = sel.value; store(KEY_PLAN, PLAN); const y = window.scrollY; renderResults(); window.scrollTo(0, y); toast(`${r.n}: ${labelOf(r, sel.value)}. Your list is updated.`); });
+        document.querySelectorAll('[data-sub-reset]').forEach(b => b.onclick = () => { if (PLAN.subs) delete PLAN.subs[b.dataset.subReset]; store(KEY_PLAN, PLAN); const y = window.scrollY; renderResults(); window.scrollTo(0, y); });
         const bumpExtra = (id, d) => { PLAN.extras = PLAN.extras || {}; PLAN.extras[id] = Math.max(0, (PLAN.extras[id] || 0) + d); if (!PLAN.extras[id]) delete PLAN.extras[id]; store(KEY_PLAN, PLAN); const y = window.scrollY; renderResults(); window.scrollTo(0, y); };
         document.querySelectorAll('[data-addextra]').forEach(b => b.onclick = () => bumpExtra(b.dataset.addextra, 1));
         document.querySelectorAll('[data-subextra]').forEach(b => b.onclick = () => bumpExtra(b.dataset.subextra, -1));
@@ -1034,6 +1151,21 @@
         if (/each|\bea\b/.test(s)) return { ct: 1 };
         return null;
     }
+    // Cross-check: is this store product really what the recipe uses? Kroger files canned Dinty Moore beef stew under
+    // "Meat & Seafood", so the department alone isn't enough. Fresh meat, dairy and deli must be refrigerated (or frozen),
+    // frozen food must be frozen, produce must come from Produce, and pantry food must be shelf-stable.
+    function sameKindOfFood(it, p) {
+        const temp = String((p.temperature || {}).indicator || '').toLowerCase(), cats = (p.categories || []).join(' ').toLowerCase();
+        const cold = temp === 'refrigerated' || temp === 'frozen';
+        switch (it.s) {
+            case 'meat': return !temp || cold;
+            case 'dairy': case 'deli': return !temp || cold;
+            case 'frozen': return !temp || temp === 'frozen' || /frozen/.test(cats);
+            case 'produce': return (!cats || /produce/.test(cats)) && temp !== 'frozen';
+            case 'canned': case 'pasta': case 'baking': case 'breakfast': return temp !== 'frozen' && (temp !== 'refrigerated' || it.id === 'tortellini');
+            default: return temp !== 'frozen' || it.s === 'frozen';
+        }
+    }
     async function liveLookup(id) {
         const it = ITEMS[id];
         const j = await api(`/products?filter.term=${encodeURIComponent(it.t)}&filter.locationId=${S.krogerLoc.id}&filter.limit=12`);
@@ -1043,6 +1175,7 @@
             const desc = p.description || '';
             if (must && !must.test(desc)) return;
             if (not && not.test(desc)) return;
+            if (!sameKindOfFood(it, p)) return;
             const item = (p.items || [])[0]; if (!item || !item.price) return;
             const byWeight = item.soldBy === 'WEIGHT';
             let reg = item.price.regular, promo = item.price.promo > 0 && item.price.promo < reg ? item.price.promo : 0;

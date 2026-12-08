@@ -270,3 +270,24 @@ details.ex-group > summary small b { color: var(--green); }
 .ex-pro { font-style: normal; font-size: .72rem; font-weight: 800; color: #fff; background: var(--green-2); border-radius: 999px; padding: 1px 6px; vertical-align: 1px; }
 .ex-chip[hidden], details.ex-group[hidden] { display: none; }
 .tog.kcard { margin-top: 8px; font-size: .9rem; color: var(--ink); }
+
+/* typical protein + swap */
+.rec-pro { margin: 8px 0 2px; font-size: .88rem; color: var(--ink, #2b2b2b); }
+.rec-pro select { font: inherit; font-weight: 700; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--line, #ddd); margin-left: 2px; }
+.rec-pro label { display: inline; font-weight: 600; margin: 0; }
+.rec-sub-note { font-size: .8rem; opacity: .75; margin-top: 3px; }
+.linkish { border: 0; background: none; color: #2f7d32; font-weight: 800; cursor: pointer; padding: 0 4px; font: inherit; text-decoration: underline; }
+.swap-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+/* recipe chooser */
+.dialog.chooser { max-width: 760px; }
+.ch-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ch-tabs .chip { font-size: .82rem; }
+.ch-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ch-tools input { flex: 1 1 260px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line, #ddd); font: inherit; }
+.ch-tools select { padding: 8px; border-radius: 10px; border: 1px solid var(--line, #ddd); font: inherit; }
+.ch-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ch-item { display: flex; gap: 10px; align-items: center; text-align: left; border: 1px solid var(--line, #e3e3e3); background: #fff; border-radius: 12px; padding: 8px 10px; cursor: pointer; font: inherit; }
+.ch-item:hover { border-color: #2f7d32; background: #f5fbf3; }
+.ch-item.in { opacity: .5; cursor: default; }
+.ch-emoji { font-size: 1.6rem; }
+.ch-main b { display: block; } .ch-main small { opacity: .75; }
