@@ -521,7 +521,7 @@
             const left = n * packOf(id) - need[id];
             return {
                 id, it, n, need: need[id], price: priceOf(id), total: n * priceOf(id), live,
-                uses: [...uses[id]], staple: S.staples && it.staple, left, leftFrac: left / packOf(id)
+                uses: [...uses[id]], staple: S.staples && it.staple && !(PLAN.buyStaple && PLAN.buyStaple[id]), left, leftFrac: left / packOf(id)
             };
         });
         // snacks & extras you added by hand
@@ -769,6 +769,7 @@
     }
     function listView(L) {
         const groups = L.groups.map(g => `<section class="aisle"><h3>${g.icon} ${esc(g.label)}</h3>${g.rows.map(r => {
+            const fromPantry = PLAN.buyStaple && PLAN.buyStaple[r.id];
             const have = PLAN.have[r.id], got = PLAN.got[r.id];
             const name = r.live ? r.live.name : r.it.n;
             return `<div class="item ${got ? 'got' : ''} ${have ? 'have' : ''}">
@@ -779,9 +780,9 @@
                     ? `<div class="price-edit"><span>$</span><input type="number" step="0.01" min="0" inputmode="decimal" id="price-in" value="${priceOf(r.id).toFixed(2)}" aria-label="Price per package"><button class="btn small primary-soft" data-saveprice="${r.id}">Save</button></div><small class="pe-hint">per ${esc(r.it.pk)}${myPrice(r.id) ? ` · <a href="#" data-clearprice="${r.id}">use estimate</a>` : ''}</small>`
                     : r.custom !== undefined ? `<div class="item-price">${money(r.total)}</div>`
                     : `<button class="item-price" data-editprice="${r.id}" title="Tap to enter the price you paid">${have ? '<s>' + money(r.total) + '</s>' : money(r.total)}${myPrice(r.id) ? ' <span class="mine">✓ yours</span>' : r.live ? '' : ' <span class="est">est.</span>'}</button>`}
-                ${r.extra ? `<button class="have-btn" data-unextra="${r.id}">Remove</button>` : `<button class="have-btn" data-have="${r.id}">${have ? 'Need it' : 'Have it'}</button>`}</div></div>`;
+                ${r.extra ? `<button class="have-btn" data-unextra="${r.id}">Remove</button>` : fromPantry ? `<button class="have-btn" data-unbuystaple="${r.id}">Back to pantry</button>` : `<button class="have-btn" data-have="${r.id}">${have ? 'Need it' : 'Have it'}</button>`}</div></div>`;
         }).join('')}</section>`).join('');
-        const pantry = L.pantry.length ? `<details class="card pantry"><summary>🧂 Check your pantry for ${L.pantry.length} basics (not in the total)</summary><ul>${L.pantry.map(r => `<li>${esc(r.it.n)}</li>`).join('')}</ul></details>` : '';
+        const pantry = L.pantry.length ? `<details class="card pantry" open><summary>🧂 Check your pantry for ${L.pantry.length} basics (not in the total)</summary><p class="hint">Out of something? Tap <b>＋ Add to list</b> and it moves onto your shopping list.</p><ul>${L.pantry.map(r => `<li><span>${esc(r.it.n)}</span> <button class="btn small ghost pantry-add" data-buystaple="${r.id}">＋ Add to list <small>${money(priceOf(r.id))}</small></button></li>`).join('')}</ul></details>` : '';
         return `${showExtras ? extrasPanel() : ''}<p class="hint">Tap an item when it's in your cart. Tap "Have it" for things already at home. Tap a price to type in what it really costs at your store. WeekCart remembers it next time.</p>
             <div class="card list">${groups}</div>${pantry}`;
     }
@@ -984,6 +985,8 @@
     function bindResults() {
         document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderResults(); });
         document.querySelectorAll('[data-got]').forEach(c => c.onchange = () => { PLAN.got[c.dataset.got] = c.checked; store(KEY_PLAN, PLAN); c.closest('.item').classList.toggle('got', c.checked); });
+        document.querySelectorAll('[data-buystaple]').forEach(b => b.onclick = () => { const id = b.dataset.buystaple; PLAN.buyStaple = PLAN.buyStaple || {}; PLAN.buyStaple[id] = true; store(KEY_PLAN, PLAN); const y = window.scrollY; renderResults(); window.scrollTo(0, y); toast(`Added ${ITEMS[id].n} to your list`); });
+        document.querySelectorAll('[data-unbuystaple]').forEach(b => b.onclick = () => { const id = b.dataset.unbuystaple; if (PLAN.buyStaple) delete PLAN.buyStaple[id]; store(KEY_PLAN, PLAN); const y = window.scrollY; renderResults(); window.scrollTo(0, y); });
         document.querySelectorAll('[data-have]').forEach(b => b.onclick = () => { const id = b.dataset.have; PLAN.have[id] = !PLAN.have[id]; store(KEY_PLAN, PLAN); renderResults(); });
         document.querySelectorAll('[data-swap]').forEach(b => b.onclick = () => swapDinner(+b.dataset.swap));
         document.querySelectorAll('[data-choose]').forEach(b => b.onclick = () => openChooser(+b.dataset.choose));
@@ -1037,7 +1040,7 @@
             btn.disabled = false;
         }
         btn.textContent = '🛒 Make my plan';
-        const keep = PLAN ? { extras: PLAN.extras, custom: PLAN.custom } : {};   // your added snacks & extras carry over to the new plan
+        const keep = PLAN ? { extras: PLAN.extras, custom: PLAN.custom, buyStaple: PLAN.buyStaple } : {};   // your added snacks & extras carry over to the new plan
         PLAN = Object.assign(buildPlan(), keep);
         store(KEY_PLAN, PLAN);
         tab = 'list';

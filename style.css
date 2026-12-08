@@ -291,3 +291,9 @@ details.ex-group > summary small b { color: var(--green); }
 .ch-item.in { opacity: .5; cursor: default; }
 .ch-emoji { font-size: 1.6rem; }
 .ch-main b { display: block; } .ch-main small { opacity: .75; }
+
+/* pantry: add a basic to the list */
+.pantry li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.pantry .pantry-add { padding: 3px 10px; font-size: .8rem; white-space: nowrap; }
+.pantry .pantry-add small { opacity: .7; font-weight: 600; }
+.pantry ul { list-style: none; padding-left: 0; }
